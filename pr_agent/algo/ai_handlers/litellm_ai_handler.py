@@ -19,6 +19,8 @@ from pr_agent.algo.ai_handlers.base_ai_handler import BaseAiHandler
 from pr_agent.algo.ai_handlers.litellm_helpers import (
     MockResponse, _get_azure_ad_token, _handle_streaming_response,
     _process_litellm_extra_body)
+from pr_agent.algo.ai_handlers.stream_timing import (stream_completion,
+                                                     stream_settings)
 from pr_agent.algo.utils import ReasoningEffort, get_version
 from pr_agent.config_loader import get_settings
 from pr_agent.log import get_logger
@@ -913,6 +915,15 @@ class LiteLLMAIHandler(BaseAiHandler):
             # Create MockResponse for streaming since we don't have the full response object
             mock_response = MockResponse(resp, finish_reason)
             return resp, finish_reason, mock_response
+        timing_dir, idle = stream_settings()
+        if timing_dir or idle:
+            resp, finish_reason, usage = await stream_completion(acompletion, kwargs, timing_dir, idle)
+            if not resp and finish_reason is None:
+                raise openai.APIError("Empty streaming response received without proper completion",
+                                      request=None, body=None)
+            response = MockResponse(resp, finish_reason)
+            response.dict()["usage"] = usage
+            return resp, finish_reason, response
         else:
             response = await acompletion(**kwargs)
             if response is None or len(response["choices"]) == 0:
